@@ -7,6 +7,7 @@ Lightweight Lua error catcher and stack-trace formatter for World of Warcraft 1.
 ## Client DLL Requirements
 
 - **Required DLLs:** None. Runs purely on stock WoW 1.12.1 / Turtle WoW Lua 5.0 with zero external DLL dependencies.
+- **Optional — ClassicAPI (`CLASSIC_API_VERSION`):** When present, automatically uses `GetCallstackHeight()` / `GetErrorCallstackHeight()` for exact error stack depth, captures local variables via `debuglocals(level, true)` (kept in-memory in a weak table so `BugGrabberDB` stays <= 980 bytes for stock 1.12 safety), and reports addons with engine load errors via `C_AddOns.DoesAddOnHaveLoadError()` in `/buggrabber status`.
 
 ## Features
 

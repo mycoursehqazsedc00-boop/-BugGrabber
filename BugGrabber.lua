@@ -61,6 +61,14 @@ end
 
 local traceParts = {}
 local grabbing = false
+local localsByError = setmetatable({}, { __mode = "k" })
+
+function BugGrabber.GetLocals(err)
+	if type(err) == "table" then
+		return localsByError[err]
+	end
+	return nil
+end
 
 -- Error handler
 function BugGrabber.GrabError(self, err)
@@ -75,10 +83,29 @@ function BugGrabber.GrabError(self, err)
 	end
 	err = tostring(err or "")
 
-	-- Get the full backtrace
-	local stack = debugstack and debugstack(4) or ""
+	-- Get the full backtrace (use ClassicAPI exact callstack height when available)
+	local level = 4
+	if type(GetCallstackHeight) == "function" and type(GetErrorCallstackHeight) == "function" then
+		local errorHeight = GetErrorCallstackHeight()
+		if errorHeight then
+			level = GetCallstackHeight() - errorHeight + 1
+			if level < 1 then
+				level = 1
+			end
+		end
+	end
+
+	local stack = debugstack and debugstack(level) or ""
 	if stack ~= "" then
 		err = err .. "\n" .. stack
+	end
+
+	local localsText = nil
+	if type(debuglocals) == "function" then
+		local okLocals, resLocals = pcall(debuglocals, level, true)
+		if okLocals and type(resLocals) == "string" and resLocals ~= "" then
+			localsText = resLocals
+		end
 	end
 
 	-- Normalize the full paths into last directory component and filename.
@@ -161,11 +188,11 @@ function BugGrabber.GrabError(self, err)
 	end
 
 	-- Now store the error (reset grabbing even if SaveError fails)
-	pcall(BugGrabber.SaveError, errmsg, looping)
+	pcall(BugGrabber.SaveError, errmsg, looping, localsText)
 	grabbing = false
 end
 
-function BugGrabber.SaveError(message, looping)
+function BugGrabber.SaveError(message, looping, localsText)
 	-- Start with the date, time and session
 	local oe = {}
 	oe.message = message .. "\n  ---"
@@ -208,6 +235,9 @@ function BugGrabber.SaveError(message, looping)
 	if not found then
 		table.insert(db, oe)
 		added = true
+		if localsText and localsText ~= "" then
+			localsByError[oe] = localsText
+		end
 	end
 
 	-- Also insert it into the temporary capture database that we maintain
@@ -339,13 +369,27 @@ function BugGrabber.PrintLoadError(index)
 	elseif cmd == "status" then
 		local db = BugGrabber.GetDB()
 		DEFAULT_CHAT_FRAME:AddMessage(string.format(
-			"BugGrabber: session=%d, errors=%d/%d, save=%s, BugSack=%s",
+			"BugGrabber: session=%d, errors=%d/%d, save=%s, BugSack=%s, ClassicAPI=%s",
 			tonumber(BugGrabberDB and BugGrabberDB.session) or 0,
 			table.getn(db),
 			tonumber(BugGrabberDB and BugGrabberDB.limit) or 100,
 			tostring(BugGrabberDB and BugGrabberDB.save),
-			tostring(type(BugSack) == "table")
+			tostring(type(BugSack) == "table"),
+			tostring(CLASSIC_API_VERSION ~= nil)
 		))
+		if C_AddOns and type(C_AddOns.DoesAddOnHaveLoadError) == "function" and type(C_AddOns.GetNumAddOns) == "function" and type(C_AddOns.GetAddOnInfo) == "function" then
+			local failed = {}
+			local nAddons = C_AddOns.GetNumAddOns()
+			for i = 1, nAddons do
+				local name = C_AddOns.GetAddOnInfo(i)
+				if name and C_AddOns.DoesAddOnHaveLoadError(name) then
+					table.insert(failed, name)
+				end
+			end
+			if table.getn(failed) > 0 then
+				DEFAULT_CHAT_FRAME:AddMessage("BugGrabber: AddOns with load errors: " .. table.concat(failed, ", "))
+			end
+		end
 		return
 	end
 
